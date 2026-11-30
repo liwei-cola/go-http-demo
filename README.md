@@ -33,3 +33,7 @@ curl http://localhost:8080/
 默认构建 linux/amd64。ARM 机器可使用 `--platform linux/amd64` 运行。
 
 工作流只使用 GitHub 自带的 `GITHUB_TOKEN`，不需要新增仓库密钥。私有 GHCR 镜像在本地拉取前，需要使用拥有 `read:packages` 权限的凭据登录 `ghcr.io`。
+
+## Demo 分支
+
+此分支用于演示代码提交与分支协作，不改变服务运行行为。
