@@ -1,0 +1,84 @@
+name: Build and publish Docker image
+run-name: Build Docker image ${{ inputs.version }}
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Docker image tag (e.g. v0.0.1)
+        required: true
+        default: v0.0.1
+        type: string
+permissions:
+  contents: read
+  packages: write
+concurrency:
+  group: docker-${{ inputs.version }}
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Validate version and set image name
+        id: meta
+        env:
+          VERSION: ${{ inputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! "$VERSION" =~ ^v(0|[1-9][0-9]*)[.](0|[1-9][0-9]*)[.](0|[1-9][0-9]*)$ ]]; then
+            echo "Invalid version: expected vMAJOR.MINOR.PATCH" >&2
+            exit 1
+          fi
+          echo "image=ghcr.io/${GITHUB_REPOSITORY,,}:${VERSION}" >> "$GITHUB_OUTPUT"
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Test Go service
+        run: go test -v ./...
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+      - name: Build Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: ${{ steps.meta.outputs.image }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ inputs.version }}
+      - name: Smoke test Docker image
+        env:
+          IMAGE: ${{ steps.meta.outputs.image }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run -d --name hello-smoke -p 127.0.0.1:8080:8080 "$IMAGE"
+          trap "docker logs hello-smoke; docker rm -f hello-smoke" EXIT
+          curl --retry 30 --retry-connrefused --retry-delay 1 --max-time 2 -fsS http://127.0.0.1:8080/ > /tmp/hello-response
+          test "$(< /tmp/hello-response)" = "Hello, World!"
+          echo "HTTP smoke test passed"
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Push tested image
+        env:
+          IMAGE: ${{ steps.meta.outputs.image }}
+        run: docker push "$IMAGE"
+      - name: Write build summary
+        env:
+          IMAGE: ${{ steps.meta.outputs.image }}
+        run: |
+          echo "## Docker image published" >> "$GITHUB_STEP_SUMMARY"
+          echo "Image: $IMAGE" >> "$GITHUB_STEP_SUMMARY"
+          echo "Go unit tests and Docker HTTP smoke test passed." >> "$GITHUB_STEP_SUMMARY"
