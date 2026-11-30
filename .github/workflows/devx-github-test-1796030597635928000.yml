@@ -1,0 +1,16 @@
+name: DevX GitHub integration
+on:
+  push:
+    branches: [devx-github-test-1796030597635928000]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify modified file
+        run: |
+          test "$(cat devx-github-test-1796030597635928000.txt)" = updated
+          echo "GitHub client integration succeeded"
