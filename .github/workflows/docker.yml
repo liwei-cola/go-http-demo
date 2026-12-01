@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Docker image tag (e.g. v0.0.1)
+        description: SemVer version (e.g. v0.0.1-dev-31e7742b)
         required: true
         default: v0.0.1
         type: string
@@ -25,14 +25,25 @@ jobs:
         id: meta
         env:
           VERSION: ${{ inputs.version }}
+          LC_ALL: C
         shell: bash
         run: |
           set -euo pipefail
-          if [[ ! "$VERSION" =~ ^v(0|[1-9][0-9]*)[.](0|[1-9][0-9]*)[.](0|[1-9][0-9]*)$ ]]; then
-            echo "Invalid version: expected vMAJOR.MINOR.PATCH" >&2
+          number="(0|[1-9][0-9]*)"
+          prerelease="($number|[0-9]*[A-Za-z-][0-9A-Za-z-]*)"
+          metadata="[0-9A-Za-z-]+"
+          semver="^v?$number[.]$number[.]$number(-$prerelease([.]$prerelease)*)?([+]$metadata([.]$metadata)*)?$"
+          if [[ ! "$VERSION" =~ $semver ]]; then
+            echo "Invalid version: expected SemVer, e.g. v0.0.1-dev-31e7742b" >&2
             exit 1
           fi
-          echo "image=ghcr.io/${GITHUB_REPOSITORY,,}:${VERSION}" >> "$GITHUB_OUTPUT"
+          # Docker tags do not allow the SemVer build metadata separator.
+          tag="${VERSION/+/_}"
+          if (( ${#tag} > 128 )); then
+            echo "Docker image tag must be at most 128 characters" >&2
+            exit 1
+          fi
+          echo "image=ghcr.io/${GITHUB_REPOSITORY,,}:${tag}" >> "$GITHUB_OUTPUT"
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
